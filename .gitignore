@@ -1,0 +1,16 @@
+# Environment
+.venv/
+.env
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# A findings report from a REAL live run against the editor is submission
+# evidence for the "structured report from a real test run (committed)"
+# deliverable, so it is force-added and committed deliberately (see README's
+# "How to run" and "Live run findings" sections). This rule only keeps
+# throwaway local dev/test runs out of git; it does not un-ignore anything
+# already force-added with `git add -f`.
+reports/*.json
