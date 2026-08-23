@@ -27,6 +27,30 @@ def test_find_runtime_errors_empty_on_clean_log():
     assert detectors.find_runtime_errors(["LogTemp: Display: all good", "LogTemp: Display: still good"]) == []
 
 
+# -- rejection-line ground truth (repair cycle 1, verifier correction) ------
+
+
+def test_find_rejection_line_matches_the_real_game_phrasing():
+    lines = [
+        "LogBlueprintUserMessages: [BP_Tourniquet_C_0] [BP_Tourniquet] TryPlace rejected: not over the leg snap volume",
+    ]
+    assert detectors.find_rejection_line(lines, "TryPlace") == lines[0]
+
+
+def test_find_rejection_line_does_not_match_a_different_verb():
+    lines = ["LogBlueprintUserMessages: [BP_Tourniquet_C_0] [BP_Tourniquet] TryPickUp rejected: only reachable from Stowed"]
+    assert detectors.find_rejection_line(lines, "TryPlace") is None
+
+
+def test_find_rejection_line_none_when_no_rejection_logged():
+    lines = ["LogTemp: Display: unrelated line", "LogBlueprintUserMessages: [BP_Tourniquet_C_0] some other message"]
+    assert detectors.find_rejection_line(lines, "TryPlace") is None
+
+
+def test_find_rejection_line_empty_list():
+    assert detectors.find_rejection_line([], "TryPlace") is None
+
+
 def test_window_new_entries_returns_only_the_tail():
     all_lines = ["a", "b", "c", "d"]
     new_lines, total = detectors.window_new_entries(all_lines, previously_seen=2)

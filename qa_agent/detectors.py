@@ -79,6 +79,29 @@ def find_runtime_errors(lines: list[str]) -> list[dict]:
     return hits
 
 
+def find_rejection_line(lines: list[str], verb: str) -> str | None:
+    """Repair cycle 1 (verifier correction, 2026-08-23): a verb that fires
+    but produces no state change is only a genuine `interaction_no_effect`
+    bug if the game says NOTHING about why. This game's Blueprint verbs log
+    an explicit "<Verb> rejected: <reason>" line whenever they correctly
+    refuse (out-of-range, wrong sequence, etc.) — confirmed live for
+    TryPlace ("not over the leg snap volume"), TryPickUp ("only reachable
+    from Stowed"), and TrySecure ("sequence incomplete..."). Ground-truthing
+    a no-op against this log line, instead of only inferring it from
+    position/rank math, is what separates "correctly guarded" from "silently
+    broken" — the exact distinction the first live run got wrong.
+
+    Returns the first matching line, or None if the verb produced no
+    rejection message in `lines` (which should already be windowed to "new
+    since the last check" — see window_new_entries).
+    """
+    pattern = re.compile(rf"{re.escape(verb)}\s+rejected", re.IGNORECASE)
+    for line in lines:
+        if pattern.search(line):
+            return line
+    return None
+
+
 def window_new_entries(all_lines: list[str], previously_seen: int) -> tuple[list[str], int]:
     """Slice `all_lines` (chronological, monotonically-growing per PIE
     session) down to only the entries added since `previously_seen`.
@@ -104,8 +127,8 @@ def is_stuck(before: dict, after: dict, commanded: dict, tolerance: float = 5.0)
     """True if a legal move command asked for a real change (commanded !=
     before, beyond tolerance) but the actor's position afterward matches
     `before` (within tolerance) instead of `commanded`."""
-    commanded_a_real_move = _distance(before, commanded) > tolerance
-    position_actually_moved = _distance(before, after) > tolerance
+    commanded_a_real_move = distance(before, commanded) > tolerance
+    position_actually_moved = distance(before, after) > tolerance
     return commanded_a_real_move and not position_actually_moved
 
 
@@ -139,7 +162,10 @@ def is_outside_bounds(position: dict, bounds: dict) -> bool:
     )
 
 
-def _distance(a: dict, b: dict) -> float:
+def distance(a: dict, b: dict) -> float:
+    """Euclidean distance between two {"x","y","z"} position dicts. Public
+    because behaviors.py also needs it (e.g. pawn↔casualty proximity
+    evidence for interaction probes), not just the detectors in this module."""
     return (
         (a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2 + (a["z"] - b["z"]) ** 2
     ) ** 0.5

@@ -1,0 +1,195 @@
+{
+  "run": {
+    "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+    "cycles_planned": 15,
+    "cycles_completed": 15,
+    "started_at": "2026-08-23T10:59:07+00:00",
+    "ended_at": "2026-08-23T10:59:29+00:00",
+    "aborted": false,
+    "abort_reason": null
+  },
+  "totals": {
+    "unique_findings": 6,
+    "total_occurrences": 7,
+    "by_error_type": {
+      "boundary_break": 5,
+      "interaction_no_effect": 1
+    },
+    "occurrences_by_error_type": {
+      "boundary_break": 5,
+      "interaction_no_effect": 2
+    }
+  },
+  "findings": [
+    {
+      "location": {
+        "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+        "actor": "BP_GoldenHourPawn_C_0",
+        "position": {
+          "x": -70,
+          "y": 0,
+          "z": -9445.12881638261
+        }
+      },
+      "error_type": "boundary_break",
+      "game_context": {
+        "behavior": "movement_below_floor",
+        "cycle": 1,
+        "target": {
+          "x": -70,
+          "y": 0,
+          "z": -4909.787501335144
+        },
+        "z_series": [
+          -4909.787501335144,
+          -6043.94679173781,
+          -9445.12881638261
+        ]
+      },
+      "evidence": "z fell -4909.8 -> -9445.1 across 3 samples with no arrest",
+      "severity": "high",
+      "timestamp": "2026-08-23T10:59:13+00:00",
+      "occurrences": 1
+    },
+    {
+      "location": {
+        "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+        "actor": "BP_GoldenHourPawn_C_0",
+        "position": {
+          "x": 99930,
+          "y": 0,
+          "z": -11607.356998752843
+        }
+      },
+      "error_type": "boundary_break",
+      "game_context": {
+        "behavior": "movement_far_outside",
+        "cycle": 2,
+        "target": {
+          "x": 99930.0,
+          "y": 0,
+          "z": 90.21249866485596
+        },
+        "z_series": [
+          55.83137079383627,
+          -5581.9782052748305,
+          -11607.356998752843
+        ]
+      },
+      "evidence": "z fell 55.8 -> -11607.4 across 3 samples with no arrest",
+      "severity": "high",
+      "timestamp": "2026-08-23T10:59:16+00:00",
+      "occurrences": 1
+    },
+    {
+      "location": {
+        "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+        "actor": "BP_Tourniquet_C_0",
+        "component": "TryPlace"
+      },
+      "error_type": "interaction_no_effect",
+      "game_context": {
+        "behavior": "interaction_normal_sequence",
+        "cycle": 3,
+        "step": "place",
+        "key": "Y",
+        "state_before": "Held",
+        "state_after": "Held"
+      },
+      "evidence": "pressed 'Y' (place) expecting `state` to change from 'Held'; it did not",
+      "severity": "high",
+      "timestamp": "2026-08-23T10:59:16+00:00",
+      "occurrences": 2
+    },
+    {
+      "location": {
+        "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+        "actor": "BP_GoldenHourPawn_C_0",
+        "position": {
+          "x": 1000000,
+          "y": 1000000,
+          "z": 995456.3415996713
+        }
+      },
+      "error_type": "boundary_break",
+      "game_context": {
+        "behavior": "movement_extreme_coordinates",
+        "cycle": 6,
+        "target": {
+          "x": 1000000.0,
+          "y": 1000000.0,
+          "z": 1000000.0
+        },
+        "z_series": [
+          999999.9419741697,
+          998863.4946723182,
+          995456.3415996713
+        ]
+      },
+      "evidence": "z fell 999999.9 -> 995456.3 across 3 samples with no arrest",
+      "severity": "high",
+      "timestamp": "2026-08-23T10:59:22+00:00",
+      "occurrences": 1
+    },
+    {
+      "location": {
+        "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+        "actor": "BP_GoldenHourPawn_C_0",
+        "position": {
+          "x": -70,
+          "y": 0,
+          "z": -17026.047133137898
+        }
+      },
+      "error_type": "boundary_break",
+      "game_context": {
+        "behavior": "movement_below_floor",
+        "cycle": 11,
+        "target": {
+          "x": -70,
+          "y": 0,
+          "z": -4909.787501335144
+        },
+        "z_series": [
+          -4952.799329764947,
+          -10984.356723954395,
+          -17026.047133137898
+        ]
+      },
+      "evidence": "z fell -4952.8 -> -17026.0 across 3 samples with no arrest",
+      "severity": "high",
+      "timestamp": "2026-08-23T10:59:26+00:00",
+      "occurrences": 1
+    },
+    {
+      "location": {
+        "level": "/Game/GoldenHour/VR/Levels/L_VRPawnValidation",
+        "actor": "BP_GoldenHourPawn_C_0",
+        "position": {
+          "x": 99930,
+          "y": 0,
+          "z": -12061.837907075882
+        }
+      },
+      "error_type": "boundary_break",
+      "game_context": {
+        "behavior": "movement_far_outside",
+        "cycle": 12,
+        "target": {
+          "x": 99930.0,
+          "y": 0,
+          "z": 90.21249866485596
+        },
+        "z_series": [
+          44.50089192390442,
+          -6033.618698954582,
+          -12061.837907075882
+        ]
+      },
+      "evidence": "z fell 44.5 -> -12061.8 across 3 samples with no arrest",
+      "severity": "high",
+      "timestamp": "2026-08-23T10:59:29+00:00",
+      "occurrences": 1
+    }
+  ]
+}

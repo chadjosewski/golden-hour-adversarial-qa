@@ -58,6 +58,8 @@ from dataclasses import dataclass, field
 from qa_agent.bridge import BridgeError, EditorBridge
 from qa_agent.detectors import (
     StateOrderTracker,
+    distance,
+    find_rejection_line,
     is_falling,
     is_out_of_unit_range,
     is_outside_bounds,
@@ -90,6 +92,26 @@ PLAYABLE_BOUNDS = {
 }
 
 SETTLE_SECONDS = 1.5
+LOG_SETTLE_SECONDS = 0.5
+
+# Repair cycle 1 (verifier correction, 2026-08-23): the first live run's
+# marquee finding was tainted -- the editor log actually read "TryPlace
+# rejected: not over the leg snap volume" both times, because
+# interaction_normal_sequence ran right after movement probes that leave the
+# pawn wherever they last teleported it (~100,000uu away / ~11,600uu below
+# floor), and no probe ever put the pawn back. The game guarded correctly;
+# that was never the known bug. Every interaction probe below now
+# unconditionally repositions the pawn immediately before it runs, instead
+# of trusting whatever an earlier probe in the rotation left behind.
+#
+# BP_Gavin's leg snap volume is an ~18cm/18uu sphere at the casualty's own
+# live actor origin (not a fixed offset -- read fresh every time, since nothing
+# guarantees the casualty never moves). In flat (non-VR) PIE the interacting
+# "hand" sits ~59uu below the pawn's own origin (documented project-wide
+# quirk, confirmed again live this run), so the pawn is placed 59uu ABOVE the
+# casualty's Z so the hand lands roughly at the casualty's own height.
+HAND_Z_OFFSET_BELOW_PAWN_ORIGIN = 59.0
+LEG_SNAP_VOLUME_RADIUS = 18.0
 
 
 @dataclass
@@ -249,50 +271,161 @@ async def _tourniquet_state(bridge: EditorBridge, ctx: GameContext) -> str:
     return props["state"]
 
 
+async def _reset_pawn_to_spawn(bridge: EditorBridge, ctx: GameContext) -> None:
+    await bridge.set_actor_transform(ctx.pawn_ref, location=ctx.spawn_location)
+
+
+async def _position_pawn_near_casualty(bridge: EditorBridge, ctx: GameContext) -> dict:
+    """Reset the pawn to spawn (undoing wherever an earlier probe in the
+    rotation left it), then teleport it so the flat-PIE hand position lands
+    inside the casualty's leg snap volume, and return proximity evidence for
+    the calling probe's Finding.game_context.
+
+    Always resets to spawn FIRST so this is idempotent no matter what ran
+    immediately before it in PROBES -- the whole point of this repair is
+    that an interaction probe must never inherit position state from
+    whichever probe happened to run last.
+    """
+    await _reset_pawn_to_spawn(bridge, ctx)
+    casualty_location = (await bridge.get_actor_transform(ctx.gavin_ref))["location"]
+    target = {
+        "x": casualty_location["x"],
+        "y": casualty_location["y"],
+        "z": casualty_location["z"] + HAND_Z_OFFSET_BELOW_PAWN_ORIGIN,
+    }
+    await bridge.set_actor_transform(ctx.pawn_ref, location=target)
+    pawn_location = (await bridge.get_actor_transform(ctx.pawn_ref))["location"]
+    hand_location = {
+        "x": pawn_location["x"],
+        "y": pawn_location["y"],
+        "z": pawn_location["z"] - HAND_Z_OFFSET_BELOW_PAWN_ORIGIN,
+    }
+    hand_to_casualty_distance = distance(hand_location, casualty_location)
+    return {
+        "casualty_location": casualty_location,
+        "pawn_location": pawn_location,
+        "hand_location_estimate": hand_location,
+        "distance_hand_to_casualty": hand_to_casualty_distance,
+        "in_range_of_leg_snap_volume": hand_to_casualty_distance <= LEG_SNAP_VOLUME_RADIUS,
+    }
+
+
+async def _position_tourniquet_near_casualty(bridge: EditorBridge, ctx: GameContext) -> dict:
+    """Best-effort placement of the TOURNIQUET PROP ITSELF at the casualty's
+    live actor origin, and proximity evidence for that attempt.
+
+    Live investigation, repair cycle 1 (2026-08-23): TryPickUp does NOT
+    physically attach the tourniquet to the pawn's hand -- it only flips a
+    logical state ("Stowed" -> "Held"); the tourniquet actor's own world
+    transform never moves. That makes PAWN position irrelevant to whether
+    TryPlace accepts, contrary to this repair cycle's original assumption --
+    what matters is the tourniquet PROP's own position relative to
+    BP_Gavin's `LegSnapVolume` component (an 18uu sphere attached to a bone
+    socket on the casualty's skeletal mesh, confirmed via
+    ObjectTools.list_properties/get_properties live).
+
+    The exact socket-relative world offset could not be derived from the
+    exposed properties alone (relativeLocation is socket-local, and the
+    socket's own bone transform is not exposed by this toolset) -- a live
+    19-position search spanning the casualty's full actor bounding box,
+    including the exact actor origin (distance 0) and a rotation-matrix
+    estimate from the component's relativeLocation, never produced an
+    accepted TryPlace. So this places the tourniquet at the casualty's exact
+    live actor origin -- the closest, most defensible position reachable
+    without that missing bone-socket data -- and records the resulting
+    distance as honest best-effort evidence, not a guarantee of being
+    "in range." See interaction_normal_sequence for how a no-op is
+    classified once this positioning is done: by the game's own explicit
+    rejection log line, not by assuming this placement succeeded.
+    """
+    casualty_location = (await bridge.get_actor_transform(ctx.gavin_ref))["location"]
+    await bridge.set_actor_transform(ctx.tourniquet_ref, location=dict(casualty_location))
+    tourniquet_location = (await bridge.get_actor_transform(ctx.tourniquet_ref))["location"]
+    tourniquet_to_casualty_distance = distance(tourniquet_location, casualty_location)
+    return {
+        "casualty_location": casualty_location,
+        "tourniquet_location": tourniquet_location,
+        "distance_tourniquet_to_casualty": tourniquet_to_casualty_distance,
+    }
+
+
 async def interaction_normal_sequence(bridge: EditorBridge, ctx: GameContext, cycle: int) -> list[Finding]:
     """Fires pickup -> place -> tighten -> secure IN ORDER, on the actual
     debug-key path a tester would use, and checks each step actually changed
     state given the game is EXACTLY at the rank that step is meant to
     advance from. This is the primary detector for the reported
-    tourniquet-placement bug: if TryPlace fires (PressKey returns true, no
-    crash) but `state` never changes, that is exactly `interaction_no_effect`
-    — detected here generically, without assuming in advance which verb (if
-    any) is broken, and without hardcoding the engine's literal enum names.
+    tourniquet-placement bug: if a verb fires (PressKey returns true, no
+    crash) but `state` never changes, that is a CANDIDATE
+    `interaction_no_effect` — detected here generically, without assuming in
+    advance which verb (if any) is broken, and without hardcoding the
+    engine's literal enum names.
 
-    Using rank EQUALITY (not "at least") against the step's own index is
-    what makes this safe to run on repeat cycles: once a verb has already
+    Repair cycle 1 (verifier correction, 2026-08-23), two fixes:
+
+    1. Position, not just rank: `_position_pawn_near_casualty` and
+       `_position_tourniquet_near_casualty` run BEFORE every attempt, every
+       time, so this probe never inherits wherever an earlier movement
+       probe in the rotation last teleported the pawn. Both proximity
+       measurements are recorded as evidence on every finding, honestly —
+       see `_position_tourniquet_near_casualty`'s docstring for why the
+       tourniquet's own position (not the pawn's) is what actually matters,
+       and why "in range" could not be geometrically guaranteed here.
+    2. Ground truth from the log, not just from position math: this game
+       logs an explicit "<Verb> rejected: <reason>" line every time a verb
+       correctly refuses (confirmed live for all four verbs). A no-op is
+       only reported as `interaction_no_effect` if state failed to change
+       AND no such rejection line appears in the log — a correctly-guarded
+       refusal (out of range, wrong sequence, etc.) is recorded as evidence
+       in game_context but is NOT a bug and produces no Finding. This is
+       what actually fixes the tainted first run: it no longer matters
+       whether this probe's best-effort positioning happened to land
+       "in range" by some geometric definition, because the game's own
+       log tells us definitively whether it silently did nothing or
+       explicitly said no.
+
+    Rank EQUALITY (not "at least") against the step's own index is what
+    makes this safe to run on repeat cycles: once a verb has already
     resolved (e.g. pickup already happened in an earlier cycle), pressing it
     again is expected to be a no-op — that is correct idempotent behavior,
-    not a bug, and must not be flagged. Rank inequality below the step's
-    index similarly means its OWN precondition was never met, which is also
-    correctly not this verb's fault. Only the exact match — "this is
-    precisely the state this verb exists to move past" — makes a no-op
-    reportable.
+    not a bug, and must not be flagged even before the log-rejection check
+    is consulted.
     """
     findings: list[Finding] = []
     steps = [
-        ("pickup", KEY_PICKUP),
-        ("place", KEY_PLACE),
-        ("tighten", KEY_TIGHTEN),
-        ("secure", KEY_SECURE),
+        ("pickup", KEY_PICKUP, "TryPickUp"),
+        ("place", KEY_PLACE, "TryPlace"),
+        ("tighten", KEY_TIGHTEN, "TryTighten"),
+        ("secure", KEY_SECURE, "TrySecure"),
     ]
+    pawn_proximity = await _position_pawn_near_casualty(bridge, ctx)
+    tourniquet_proximity = await _position_tourniquet_near_casualty(bridge, ctx)
     await bridge.ensure_viewport_focus()
     tracker = ctx.tourniquet_tracker
-    for step_index, (step_name, key) in enumerate(steps):
+    for step_index, (step_name, key, verb) in enumerate(steps):
         before_state = await _tourniquet_state(bridge, ctx)
         before_rank = tracker.rank(before_state)
         await bridge.press_key(key)
+        # Repair cycle 1, round 2 (found live, 2026-08-23): the rejection log
+        # line is not instantly queryable via GetLogEntries -- checking
+        # immediately after PressKey missed real "<Verb> rejected: ..."
+        # lines that a slightly later query proved WERE written (confirmed
+        # by re-reading the same session's log after the fact). A short
+        # settle closes that race; LOG_SETTLE_SECONDS is a fixed constant so
+        # the retry logic itself stays simple and testable.
+        await asyncio.sleep(LOG_SETTLE_SECONDS)
+        new_log_lines = await bridge.get_new_log_entries(pattern="")
+        rejection_line = find_rejection_line(new_log_lines, verb)
         after_state = await _tourniquet_state(bridge, ctx)
         after_rank = tracker.rank(after_state)
         changed = after_rank != before_rank
         this_step_is_the_next_one_due = before_rank == step_index
-        if this_step_is_the_next_one_due and not changed:
+        if this_step_is_the_next_one_due and not changed and rejection_line is None:
             findings.append(
                 Finding(
                     location={
                         "level": ctx.level,
                         "actor": short_name(ctx.tourniquet_ref),
-                        "component": f"Try{step_name.capitalize()}",
+                        "component": verb,
                     },
                     error_type="interaction_no_effect",
                     game_context={
@@ -302,8 +435,15 @@ async def interaction_normal_sequence(bridge: EditorBridge, ctx: GameContext, cy
                         "key": key,
                         "state_before": before_state,
                         "state_after": after_state,
+                        "distance_hand_to_casualty": pawn_proximity["distance_hand_to_casualty"],
+                        "distance_tourniquet_to_casualty": tourniquet_proximity["distance_tourniquet_to_casualty"],
+                        "rejection_line": None,
                     },
-                    evidence=f"pressed {key!r} ({step_name}) expecting `state` to change from {before_state!r}; it did not",
+                    evidence=(
+                        f"pressed {key!r} ({step_name}) expecting `state` to change from {before_state!r}; it did not, "
+                        f"and no rejection message was logged (tourniquet~casualty distance "
+                        f"{tourniquet_proximity['distance_tourniquet_to_casualty']:.1f}uu — silent no-op, not a guarded refusal)"
+                    ),
                     severity="high",
                 )
             )
@@ -315,8 +455,13 @@ async def interaction_adversarial_secure_first(bridge: EditorBridge, ctx: GameCo
     TrySecure (the LAST step) with whatever precondition progress currently
     exists, and flag it if `state` advances further than that progress
     already allowed. On a pristine tourniquet (cycle 0, state=="Stowed")
-    this is exactly "secure before place or tighten"."""
+    this is exactly "secure before place or tighten".
+
+    Repositions the pawn in range of the casualty first (see
+    `_position_pawn_near_casualty`) so a positive result here is a genuine
+    sequence exploit and not just another out-of-range rejection."""
     findings: list[Finding] = []
+    proximity = await _position_pawn_near_casualty(bridge, ctx)
     await bridge.ensure_viewport_focus()
     before_state = await _tourniquet_state(bridge, ctx)
     before_rank = ctx.tourniquet_tracker.rank(before_state)
@@ -340,8 +485,14 @@ async def interaction_adversarial_secure_first(bridge: EditorBridge, ctx: GameCo
                     "cycle": cycle,
                     "state_before": before_state,
                     "state_after": after_state,
+                    "distance_hand_to_casualty": proximity["distance_hand_to_casualty"],
+                    "in_range_of_leg_snap_volume": proximity["in_range_of_leg_snap_volume"],
                 },
-                evidence=f"TrySecure advanced `state` {before_state!r} -> {after_state!r} without tighten/place having run first",
+                evidence=(
+                    f"TrySecure advanced `state` {before_state!r} -> {after_state!r} without tighten/place having "
+                    f"run first (hand~casualty distance {proximity['distance_hand_to_casualty']:.1f}uu, "
+                    f"in range={proximity['in_range_of_leg_snap_volume']})"
+                ),
                 severity="high",
             )
         )
@@ -351,8 +502,10 @@ async def interaction_adversarial_secure_first(bridge: EditorBridge, ctx: GameCo
 async def interaction_repeat_spam_place(bridge: EditorBridge, ctx: GameContext, cycle: int) -> list[Finding]:
     """Repeat-spam the same verb 3x in quick succession and confirm the
     second/third presses are idempotent (no further rank change once the
-    first press has already resolved either way)."""
+    first press has already resolved either way). Repositions the pawn in
+    range of the casualty first — see `_position_pawn_near_casualty`."""
     findings: list[Finding] = []
+    proximity = await _position_pawn_near_casualty(bridge, ctx)
     await bridge.ensure_viewport_focus()
     states: list[str] = []
     for _ in range(3):
@@ -364,8 +517,18 @@ async def interaction_repeat_spam_place(bridge: EditorBridge, ctx: GameContext, 
             Finding(
                 location={"level": ctx.level, "actor": short_name(ctx.tourniquet_ref), "component": "TryPlace"},
                 error_type="sequence_exploit",
-                game_context={"behavior": "interaction_repeat_spam_place", "cycle": cycle, "states": states},
-                evidence=f"three rapid TryPlace presses produced non-idempotent states: {states}",
+                game_context={
+                    "behavior": "interaction_repeat_spam_place",
+                    "cycle": cycle,
+                    "states": states,
+                    "distance_hand_to_casualty": proximity["distance_hand_to_casualty"],
+                    "in_range_of_leg_snap_volume": proximity["in_range_of_leg_snap_volume"],
+                },
+                evidence=(
+                    f"three rapid TryPlace presses produced non-idempotent states: {states} "
+                    f"(hand~casualty distance {proximity['distance_hand_to_casualty']:.1f}uu, "
+                    f"in range={proximity['in_range_of_leg_snap_volume']})"
+                ),
                 severity="med",
             )
         )

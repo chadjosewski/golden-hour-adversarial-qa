@@ -55,6 +55,7 @@ class FakeMCPCaller:
     def __init__(self) -> None:
         self.game = FakeGameState()
         self.calls: list[tuple[str, str]] = []
+        self.call_log: list[dict] = []
 
     async def call_tool(self, name: str, arguments: dict | None = None, **kwargs) -> FakeToolResult:
         assert name == "call_tool", f"unexpected top-level tool {name!r}"
@@ -63,6 +64,11 @@ class FakeMCPCaller:
         tool = arguments["tool_name"]
         args = arguments.get("arguments", {})
         self.calls.append((toolset, tool))
+        # Full per-call record (tool name + args) so tests can reconstruct the
+        # exact ORDER of, e.g., set_actor_transform vs PressKey calls -- the
+        # (toolset, tool) tuple alone can't prove a position reset actually
+        # preceded a given key press.
+        self.call_log.append({"tool": tool, "args": args})
         g = self.game
 
         if tool == "IsPIERunning":
@@ -152,6 +158,7 @@ def test_full_loop_surfaces_the_reproduced_placement_bug(monkeypatch, tmp_path):
     # Real movement probes sleep SETTLE_SECONDS twice each; the fake has no
     # gravity simulation to wait for, so collapse that to keep the test fast.
     monkeypatch.setattr(behaviors, "SETTLE_SECONDS", 0)
+    monkeypatch.setattr(behaviors, "LOG_SETTLE_SECONDS", 0)
 
     caller = FakeMCPCaller()
     out_path = tmp_path / "run-fake.json"
@@ -189,6 +196,7 @@ def test_repeat_cycle_does_not_double_count_pickup_as_broken(monkeypatch, tmp_pa
     no-op, not a bug) — while still correctly re-flagging "place" every
     time it is exercised, since that one really is still broken."""
     monkeypatch.setattr(behaviors, "SETTLE_SECONDS", 0)
+    monkeypatch.setattr(behaviors, "LOG_SETTLE_SECONDS", 0)
     caller = FakeMCPCaller()
     out_path = tmp_path / "run-fake-repeat.json"
 
