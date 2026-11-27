@@ -18,7 +18,6 @@ hostile positions and firing the level's debug-key interactions — reading
 real game state back after every action, and logging anything that looks
 broken to a structured JSON report.
 
-Built for **ELVTR "Multi-Agent AI for Game Development", Assignment #9**.
 Sibling repos: [`golden-hour-agent-crew`](https://github.com/cjosewski/golden-hour-agent-crew) (A#3),
 [`golden-hour-ger-pipeline`](https://github.com/cjosewski/golden-hour-ger-pipeline) (A#6),
 [`golden-hour-style-agent`](https://github.com/cjosewski/golden-hour-style-agent) (A#7),
