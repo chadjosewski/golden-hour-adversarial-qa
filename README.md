@@ -18,10 +18,10 @@ hostile positions and firing the level's debug-key interactions — reading
 real game state back after every action, and logging anything that looks
 broken to a structured JSON report.
 
-Sibling repos: [`golden-hour-agent-crew`](https://github.com/cjosewski/golden-hour-agent-crew) (A#3),
-[`golden-hour-ger-pipeline`](https://github.com/cjosewski/golden-hour-ger-pipeline) (A#6),
-[`golden-hour-style-agent`](https://github.com/cjosewski/golden-hour-style-agent) (A#7),
-[`golden-hour-narrative-engine`](https://github.com/cjosewski/golden-hour-narrative-engine) (A#8).
+Sibling repos: [`golden-hour-agent-crew`](https://github.com/chadjosewski/golden-hour-agent-crew) (A#3),
+[`golden-hour-ger-pipeline`](https://github.com/chadjosewski/golden-hour-ger-pipeline) (A#6),
+[`golden-hour-style-agent`](https://github.com/chadjosewski/golden-hour-style-agent) (A#7),
+[`golden-hour-narrative-engine`](https://github.com/chadjosewski/golden-hour-narrative-engine) (A#8).
 
 ## Why no Claude API
 
