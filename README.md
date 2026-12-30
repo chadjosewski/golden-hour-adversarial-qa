@@ -23,6 +23,13 @@ Sibling repos: [`golden-hour-agent-crew`](https://github.com/chadjosewski/golden
 [`golden-hour-style-agent`](https://github.com/chadjosewski/golden-hour-style-agent) (A#7),
 [`golden-hour-narrative-engine`](https://github.com/chadjosewski/golden-hour-narrative-engine) (A#8).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/qa-dark.svg">
+  <img alt="Line chart of height change after three hostile teleports, sampled at teleport, +1.5 s and +3 s: below the floor falls 4,508 units, 100,000 units outside falls 11,642, and at a million units out falls 4,463. None stops." src="docs/charts/qa-light.svg" width="800">
+</picture>
+
+*From [`reports/run-20260823-114308.json`](reports/run-20260823-114308.json), each finding's `z_series`. The agent samples height three times, 1.5 s apart (`SETTLE_SECONDS`), plus the editor call's own round trip.*
+
 ## Why no Claude API
 
 The brief for this assignment does not require an LLM in the loop — it asks
